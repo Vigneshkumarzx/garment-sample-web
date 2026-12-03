@@ -1907,9 +1907,8 @@ input[type='range']::-moz-range-thumb {
   .floor__col {
     grid-column: 1;
     padding-top: 40px;
-    margin-inline: calc(var(--gutter) * -1);
-    padding-inline: var(--gutter);
-    background: linear-gradient(rgba(248, 249, 250, 0), rgba(248, 249, 250, 0.92) 120px);
+    /* pillars fade out above mid-screen (see choreography), clear of the pieces */
+    padding-bottom: 30svh;
   }
   .pillar {
     grid-template-columns: 2.5rem minmax(0, 1fr);

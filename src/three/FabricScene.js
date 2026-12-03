@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { vertexShader, fragmentShader } from './shaders.js';
 import { view } from './store.js';
 import { createYarn } from './Yarn.js';
+import { createPanels } from './Panels.js';
 import { SWATCHES } from '../content.js';
 
 const RIPPLE_SPEED = 1.5;
@@ -51,8 +52,7 @@ export class FabricScene {
       uSheenAmt: { value: 1 },
       uFuzzAmt: { value: 1 },
       uMottle: { value: 0 },
-      uMorph: { value: view.morph },
-      uSeam: { value: 0 },
+      uGather: { value: view.panels },
     };
     this.finish = { sheen: 1, fuzz: 1, mottle: 0 };
 
@@ -73,6 +73,12 @@ export class FabricScene {
     this.yarn = createYarn({ mobile });
     this.yarnOpacity = view.yarn;
     this.mesh.add(this.yarn.mesh);
+
+    // stage 3: exploded garment pattern, cut from the same dyed sheet
+    this.panels = createPanels({ sheetUniforms: this.uniforms, mobile });
+    this.scene.add(this.panels.root);
+    this.enter = view.panels;
+    this.build = 0;
 
     // pointer state (NDC) and damped local-space cursor on the cloth
     this.pointer = new THREE.Vector2(0, 0);
@@ -157,27 +163,27 @@ export class FabricScene {
     const t = this.time;
     const u = this.uniforms;
 
-    // sheet → garment morph (eased again here so scroll jumps never snap)
-    u.uMorph.value = damp(u.uMorph.value, view.morph, 2.2, dt);
-    u.uSeam.value = damp(u.uSeam.value, view.seam, 3.0, dt);
-    const m = u.uMorph.value;
-    const mk = m * m * (3 - 2 * m);
+    // sheet → pattern pieces
+    this.enter = damp(this.enter, view.panels, 2.2, dt);
+    this.build = damp(this.build, view.build, 3.0, dt);
+    const g = this.enter;
+    u.uGather.value = g;
+    const mk = g * g * (3 - 2 * g);
 
     this.pointerSmooth.x = damp(this.pointerSmooth.x, this.pointer.x, 2.2, dt);
     this.pointerSmooth.y = damp(this.pointerSmooth.y, this.pointer.y, 2.2, dt);
 
-    // zero-gravity drift for the sheet; the garment stands upright, turning slowly
-    // like a suspended museum piece, with cursor parallax
-    const cursor = this.reduced ? 0 : 1;
-    const teeY = Math.sin(t * 0.16) * 0.42 + this.pointerSmooth.x * 0.35 * cursor;
-    const teeX = 0.05 - this.pointerSmooth.y * 0.12 * cursor;
-    this.mesh.rotation.set(
-      lerp(-0.55 + Math.sin(t * 0.13) * 0.03, teeX, mk),
-      lerp(0, teeY, mk),
-      lerp(0.12 + Math.sin(t * 0.08) * 0.035, Math.sin(t * 0.11) * 0.02, mk)
-    );
-    this.mesh.position.y = Math.sin(t * 0.33) * lerp(0.03, 0.045, mk) * Math.min(view.pz / 3, 1);
+    // zero-gravity drift
+    this.mesh.rotation.z = 0.12 + Math.sin(t * 0.08) * 0.035;
+    this.mesh.rotation.x = -0.55 + Math.sin(t * 0.13) * 0.03;
+    this.mesh.position.y = Math.sin(t * 0.33) * 0.03 * Math.min(view.pz / 3, 1);
     this.mesh.updateMatrixWorld();
+
+    const cursor = this.reduced ? 0 : 1;
+    this.panels.update(t, g, this.build, u.uOpacity.value, {
+      x: this.pointerSmooth.x * cursor,
+      y: this.pointerSmooth.y * cursor,
+    });
 
     this.yarnOpacity = damp(this.yarnOpacity, view.yarn, 2.4, dt);
     this.yarn.update(t, this.yarnOpacity * u.uOpacity.value);
@@ -198,6 +204,8 @@ export class FabricScene {
     u.uAmp.value = damp(u.uAmp.value, view.amp, 2.5, dt);
     u.uDetail.value = damp(u.uDetail.value, view.detail, 2.5, dt);
     u.uOpacity.value = damp(u.uOpacity.value, view.opacity, 2.0, dt);
+    // the sheet dissolves as the pieces are cut from it
+    this.mesh.visible = mk < 0.995;
     u.uSheenAmt.value = damp(u.uSheenAmt.value, this.finish.sheen, 2.2, dt);
     u.uFuzzAmt.value = damp(u.uFuzzAmt.value, this.finish.fuzz, 2.2, dt);
     u.uMottle.value = damp(u.uMottle.value, this.finish.mottle, 2.2, dt);
@@ -238,6 +246,7 @@ export class FabricScene {
     window.removeEventListener('pointermove', this.onPointerMove);
     document.documentElement.removeEventListener('pointerleave', this.onPointerLeave);
     this.yarn.dispose();
+    this.panels.dispose();
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.renderer.dispose();

@@ -123,18 +123,19 @@ export function initChoreography(root, { reduced, onSection }) {
 
     // ── 02 → 03: pull back, fabric slides right for the dye bench ─────────
     rig.add(PRESETS.microEnd, PRESETS.dye, { trigger: '.dye', start: 'top bottom', end: 'top 15%' });
-    // ── 03 → 04: the sheet wraps itself into a sculpted T-shirt body ──────
+    // ── 03 → 04: the dyed sheet is cut into five pattern pieces (left column) ──
     const floorShot = window.innerWidth < 860 ? PRESETS.floorMobile : PRESETS.floor;
     rig.add(PRESETS.dye, floorShot, { trigger: '.floor', start: 'top bottom', end: 'top 15%' });
-    // laser stitching sweeps neck to hem once the garment has formed
+    // pillars 01 → 04 drive the pieces from exploded view to aligned, stitched garment
+    const setBuild = (self) => (view.build = self.progress);
     ScrollTrigger.create({
-      trigger: '.floor',
-      start: 'top 25%',
-      end: 'top -55%',
-      onUpdate: (self) => (view.seam = self.progress),
-      onRefresh: (self) => (view.seam = self.progress),
+      trigger: '.pillars',
+      start: 'top 70%',
+      end: 'bottom 75%',
+      onUpdate: setBuild,
+      onRefresh: setBuild,
     });
-    // ── 04 → 05: garment recedes into a quiet backdrop for the lines ──────
+    // ── 04 → 05: assembled pattern recedes into a quiet backdrop ──────────
     rig.add(floorShot, PRESETS.shop, { trigger: '.shop', start: 'top 60%', end: 'top top' });
 
     // ── 04: Swiss editorial pillars — hairline draws, then type settles ───
@@ -147,6 +148,16 @@ export function initChoreography(root, { reduced, onSection }) {
         stagger: 0.08,
         scrollTrigger: { trigger: '.floor__head', start: 'top 80%', once: true },
       });
+      // mobile: the pieces float in the top half, so each pillar clears out before it reaches them
+      if (window.innerWidth < 860) {
+        gsap.utils.toArray('.floor__head, .pillar').forEach((p) =>
+          gsap.to(p, {
+            autoAlpha: 0,
+            ease: 'none',
+            scrollTrigger: { trigger: p, start: 'top 62%', end: 'top 44%', scrub: true },
+          })
+        );
+      }
       gsap.utils.toArray('.pillar').forEach((p) => {
         gsap
           .timeline({ scrollTrigger: { trigger: p, start: 'top 82%', once: true } })

@@ -61,7 +61,7 @@ uniform vec2  uMouseDir;
 uniform vec2  uRippleOrigin;
 uniform float uRippleTime;
 uniform float uRippleSpeed;
-uniform float uMorph;
+uniform float uGather;
 
 varying vec2  vUv;
 varying vec2  vLocal;
@@ -102,82 +102,93 @@ float field(vec2 p){
   return h;
 }
 
-// ── Stage 3: the same sheet wrapped into a sculpted T-shirt body ──────────
-// The plane's u runs around the body (seam at centre back), v from hem to neck.
-// Front and back panels pinch together beyond the collar to form shoulder seams,
-// the side band of the upper body flares out and down into short sleeves.
-const vec2 SIZE = vec2(6.0, 4.2);
-
-vec3 teeSurface(vec2 p, float h){
-  vec2 uv = p / SIZE + 0.5;
-  float a = (uv.x - 0.5) * 6.2831853;   // 0 = centre front
-  float v = uv.y;
-  float sa = sin(a), ca = cos(a);
-  float side = abs(sa);
-  float front = max(ca, 0.0);
-  float sx = sign(sa) * pow(side, 0.62);
-  float sz = sign(ca) * pow(abs(ca), 0.85);
-
-  // body block: slight hem flare, fuller chest
-  float W = 0.76 + 0.06 * smoothstep(0.2, 0.6, v) + 0.03 * (1.0 - smoothstep(0.0, 0.12, v));
-  float D = 0.27 + 0.07 * front * exp(-pow((v - 0.64) / 0.16, 2.0)) + 0.02 * (1.0 - v);
-
-  float top = smoothstep(0.84, 1.0, v);
-  float pinch = top * smoothstep(0.17, 0.3, side);
-  vec3 P = vec3(W * sx, mix(-1.2, 1.1, v), D * sz * (1.0 - pinch * 0.96));
-
-  // shoulder slope
-  P.y -= 0.2 * smoothstep(0.3, 1.0, side) * smoothstep(0.55, 1.0, v);
-  // crew-neck collar curve: front scoops deeper than the back
-  float cn = clamp(side / 0.26, 0.0, 1.0);
-  float collar = top * (1.0 - cn * cn);                // U-shaped scoop
-  P.y -= collar * mix(0.05, 0.19, front);
-  P.xz *= 1.0 + collar * 0.04;
-
-  // short set-in sleeves, dropping ~30 deg from the shoulder
-  float sleeve = smoothstep(0.6, 0.76, v) * smoothstep(0.4, 0.95, side);
-  P.x += sign(sa) * sleeve * 0.52;
-  P.y -= sleeve * 0.38;
-  P.z *= 1.0 + sleeve * 0.15;
-
-  // procedural folds: knit field as soft relief + hanging drape toward the hem
-  vec3 nrm = normalize(vec3(sa / W, 0.0, ca / D));
-  float drape = sin(a * 7.0 + v * 2.0) * 0.022 * (1.0 - smoothstep(0.0, 0.55, v));
-  drape += sin(a * 3.0 - v * 5.0) * 0.012 * front * smoothstep(0.35, 0.7, v); // chest drape
-  P += nrm * (h * 0.22 + drape);
-  return P;
-}
-
-vec3 surface(vec2 p, float h){
-  // the sheet gathers in as it wraps, so the wrap reads as one gesture
-  vec3 flatP = vec3(p, h) * (1.0 - 0.45 * uMorph);
-  if (uMorph <= 0.0001) return flatP;
-  return mix(flatP, teeSurface(p, h), uMorph);
-}
-
 void main(){
   vec2 p = position.xy;
   float e = 0.02;
   float h  = field(p);
   float hx = field(p + vec2(e, 0.0));
   float hy = field(p + vec2(0.0, e));
+  float dx = (hx - h) / e;
+  float dy = (hy - h) / e;
 
-  vec3 P  = surface(p, h);
-  vec3 tu = surface(p + vec2(e, 0.0), hx) - P;
-  vec3 tv = surface(p + vec2(0.0, e), hy) - P;
-  vec3 n  = normalize(cross(tu, tv));
-
-  vec4 mv = modelViewMatrix * vec4(P, 1.0);
+  vec3 n = normalize(vec3(-dx, -dy, 1.0));
+  // stage 3: the dyed sheet gathers toward the left column before it is cut into panels
+  vec3 pos = vec3(p, h) * (1.0 - 0.65 * uGather);
+  vec4 mv = modelViewMatrix * vec4(pos, 1.0);
 
   vViewPos = mv.xyz;
   vNormalV = normalize(normalMatrix * n);
-  vTanU    = normalize(normalMatrix * normalize(tu));
-  vTanV    = normalize(normalMatrix * normalize(tv));
+  vTanU    = normalize(normalMatrix * normalize(vec3(1.0, 0.0, dx)));
+  vTanV    = normalize(normalMatrix * normalize(vec3(0.0, 1.0, dy)));
   vUv    = uv;
   vLocal = p;
   vFold  = h;
 
   gl_Position = projectionMatrix * mv;
+}
+`;
+
+// Stage 3 pattern panels: rigid, pre-curved geometry that reuses the knit fragment shader.
+export const panelVertexShader = /* glsl */ `
+uniform vec2 uWeaveScale; // > 0: weave follows uv (collar band), else panel xy
+
+varying vec2  vUv;
+varying vec2  vLocal;
+varying vec3  vViewPos;
+varying vec3  vNormalV;
+varying vec3  vTanU;
+varying vec3  vTanV;
+varying float vFold;
+
+void main(){
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vViewPos = mv.xyz;
+  vNormalV = normalize(normalMatrix * normal);
+  vTanU = normalize(normalMatrix * vec3(1.0, 0.0, 0.0));
+  vTanV = normalize(normalMatrix * vec3(0.0, 1.0, 0.0));
+  vUv = uv;
+  vLocal = uWeaveScale.x > 0.0 ? uv * uWeaveScale : position.xy;
+  vFold = 0.0;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+// Laser-cut edge wall of each panel: cotton cross-section that glows while the cutter runs.
+export const wallVertexShader = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vView;
+void main(){
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vView = mv.xyz;
+  vN = normalize(normalMatrix * normal);
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+export const wallFragmentShader = /* glsl */ `
+uniform float uTime;
+uniform float uGlow;
+uniform float uOpacity;
+uniform vec3  uColor;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vView;
+void main(){
+  vec3 N = normalize(vN);
+  if (!gl_FrontFacing) N = -N;
+  float d = max(dot(N, normalize(vec3(-0.45, 0.85, 0.55))) * 0.5 + 0.5, 0.0);
+  vec3 col = uColor * (0.5 + 0.45 * d);
+  vec3 laser = vec3(1.0, 0.36, 0.14);
+  // cutting head tracing the perimeter
+  float k = fract(vUv.x - uTime * 0.16);
+  float head = exp(-pow(min(k, 1.0 - k) * 30.0, 2.0));
+  float tail = exp(-k * 9.0);
+  col = mix(col, laser * 1.15, clamp(uGlow * (0.35 + 0.65 * max(head, tail * 0.6)), 0.0, 1.0));
+  col += vec3(1.0, 0.75, 0.5) * head * uGlow * 0.6;
+  gl_FragColor = vec4(col, uOpacity);
+  #include <colorspace_fragment>
 }
 `;
 
@@ -196,8 +207,12 @@ uniform float uOpacity;
 uniform float uSheenAmt; // bio-silicone: smoother, glossier hand
 uniform float uFuzzAmt;  // bio-enzyme: matte, polished fibre
 uniform float uMottle;   // pigment wash: uneven, washed-down shade
-uniform float uMorph;    // 0 = flat sheet, 1 = sculpted garment
-uniform float uSeam;     // laser-stitch draw-on progress
+uniform float uGather;    // sheet dissolves while it is cut into pieces
+#ifdef PANEL
+uniform sampler2D uMask;  // pattern-piece silhouette (laser-cut outline)
+uniform float uUseMask;
+uniform float uRib;       // 1x1 rib striping for the collar band
+#endif
 
 varying vec2  vUv;
 varying vec2  vLocal;
@@ -206,13 +221,6 @@ varying vec3  vNormalV;
 varying vec3  vTanU;
 varying vec3  vTanV;
 varying float vFold;
-
-// anti-aliased line: x = core, y = soft halo
-vec2 seamLine(float d, float w){
-  float fw = fwidth(d);
-  float ad = abs(d);
-  return vec2(1.0 - smoothstep(w, w + fw * 1.5, ad), exp(-ad * ad / (w * w * 40.0 + fw * fw * 4.0)));
-}
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p){
@@ -234,6 +242,15 @@ vec3 perturb(vec3 pos, vec3 N, float height, float scale){
 }
 
 void main(){
+  #ifdef PANEL
+  float inside = 1.0;
+  if (uUseMask > 0.5) {
+    float mk = texture2D(uMask, vUv).r;
+    float aw = max(fwidth(mk), 1e-3);
+    inside = smoothstep(0.5 - aw, 0.5 + aw, mk);
+    if (inside < 0.01) discard;
+  }
+  #endif
   vec3 N = normalize(vNormalV);
   if (!gl_FrontFacing) N = -N;
   vec3 V = normalize(-vViewPos);
@@ -323,47 +340,19 @@ void main(){
   float glint = exp(-pow(dist - front, 2.0) * 10.0) * exp(-uRippleTime * 0.3);
   col += sheenCol * glint * 0.18;
 
-  // ---------- garment: studio rim light, shaded interior, laser-stitched seams ----------
-  if (uMorph > 0.001) {
-    float rimF = pow(1.0 - NoV, 2.6);
-    float rimKey = rimF * (0.45 + 0.55 * max(dot(Nb, normalize(vec3(0.85, 0.25, 0.0))), 0.0));
-    float rimFill = rimF * max(dot(Nb, normalize(vec3(-0.9, 0.1, 0.0))), 0.0);
-    vec3 studio = col * mix(0.82, 1.06, smoothstep(0.0, 1.0, vUv.y)); // top-lit, hem falls into shade
-    studio *= mix(0.78, 1.0, smoothstep(-0.2, 0.75, dot(Nb, L1)));      // deeper key/shadow ratio
-    studio += vec3(1.0, 0.96, 0.9) * rimKey * 0.6 + vec3(0.85, 0.9, 1.0) * rimFill * 0.16;
-    if (!gl_FrontFacing) studio *= 0.62;                              // inside the body
-    col = mix(col, studio, uMorph);
-
-    float u = vUv.x, v = vUv.y;
-    float side = abs(sin((u - 0.5) * 6.2831853));
-    float sleeveZone = smoothstep(0.6, 0.66, v);
-    float du = min(abs(u - 0.25), abs(u - 0.75));
-    float arm = min(min(abs(u - 0.1024), abs(u - 0.3976)), min(abs(u - 0.6024), abs(u - 0.8976)));
-    vec2 sm = seamLine(du, 0.0014);                                  // side seams + sleeve fold line
-    sm = max(sm, seamLine(arm, 0.0014) * sleeveZone);               // set-in armholes
-    sm = max(sm, seamLine(du - 0.02, 0.0011) * sleeveZone);         // twin-needle sleeve hem
-    sm = max(sm, seamLine(v - 0.988, 0.002) * smoothstep(0.2, 0.28, side)); // taped shoulder seam
-    float neck = 1.0 - smoothstep(0.17, 0.24, side);
-    sm = max(sm, max(seamLine(v - 0.955, 0.0016), seamLine(v - 0.972, 0.0016)) * neck); // collar rib
-    sm = max(sm, max(seamLine(v - 0.03, 0.0016), seamLine(v - 0.045, 0.0016)));        // twin-needle hem
-
-    float dash = step(0.32, fract((u * 1.4 + v) * 240.0));
-    float k = 1.0 - v;                                               // laser sweeps neck to hem
-    float head = uSeam * 1.12;
-    float reveal = 1.0 - smoothstep(head - 0.06, head, k);
-    float hot = exp(-pow((k - head) / 0.025, 2.0)) * step(0.001, uSeam) * (1.0 - step(1.0, uSeam));
-    float shimmer = 0.75 + 0.25 * sin(k * 60.0 - uTime * 3.0);
-    vec3 laser = vec3(1.0, 0.36, 0.14);
-    float facing = gl_FrontFacing ? 1.0 : 0.0;
-    float on = uMorph * reveal * facing;
-    col = mix(col, laser * (0.9 + hot * 0.8), sm.x * dash * on * 0.92);
-    col += laser * sm.y * on * (0.12 * shimmer + hot * 0.5);
-  }
-
-  // soft dissolve at the sheet edges + distance (the garment keeps its edges)
+  // soft dissolve at the sheet edges + distance
   float edge = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x)
              * smoothstep(0.0, 0.2, vUv.y)  * smoothstep(1.0, 0.8, vUv.y);
-  edge = mix(edge, 1.0, smoothstep(0.0, 0.6, uMorph));
+
+  #ifdef PANEL
+  // crisp cut edge, studio rim light, wrong side of the fabric a shade darker
+  edge = inside;
+  if (uRib > 0.5) col *= 0.84 + 0.16 * sin(vUv.x * 6.2831853 * 64.0);
+  col += vec3(1.0, 0.96, 0.9) * pow(1.0 - NoV, 2.6) * 0.38;
+  if (!gl_FrontFacing) col *= 0.78;
+  #else
+  edge *= 1.0 - smoothstep(0.3, 0.85, uGather);
+  #endif
   float fog = 1.0 - smoothstep(10.0, 15.0, -vViewPos.z);
 
   gl_FragColor = vec4(col, edge * fog * uOpacity);

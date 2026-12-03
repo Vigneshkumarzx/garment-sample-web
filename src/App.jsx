@@ -361,7 +361,7 @@ export default function App() {
           <div className="floor__grid container">
             <div className="floor__stage" aria-hidden="true">
               <p className="floor__caption">
-                <span className="live-dot" /> Fig. 04 · Body block, single jersey · laser-guided seams
+                <span className="live-dot" /> Fig. 04 · Exploded pattern, 5 pieces · Gerber cut, Juki flatlock
               </p>
             </div>
 
