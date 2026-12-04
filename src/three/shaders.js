@@ -61,8 +61,11 @@ uniform vec2  uMouseDir;
 uniform vec2  uRippleOrigin;
 uniform float uRippleTime;
 uniform float uRippleSpeed;
+uniform float uStrip;  // 0 = sheet, 1 = narrow strip feeding the sewing machine
+uniform float uFeed;   // fabric advance under the presser foot
 
 varying vec2  vUv;
+varying vec2  vStrip;
 varying vec2  vLocal;
 varying vec3  vViewPos;
 varying vec3  vNormalV;
@@ -103,22 +106,28 @@ float field(vec2 p){
 
 void main(){
   vec2 p = position.xy;
+  // stage 3: the sheet narrows into a strip; cloth coords travel with the feed
+  vec2 pp = p * vec2(mix(1.0, 0.5, uStrip), mix(1.0, 0.085, uStrip));
+  vec2 c  = mix(p, pp - vec2(uFeed, 0.0), uStrip);
+  // the strip lies flat on the needle plate and relaxes into folds away from it
+  float flatten = mix(1.0, 0.2 + 0.8 * smoothstep(0.12, 1.1, abs(pp.x)), uStrip);
   float e = 0.02;
-  float h  = field(p);
-  float hx = field(p + vec2(e, 0.0));
-  float hy = field(p + vec2(0.0, e));
+  float h  = field(c) * flatten;
+  float hx = field(c + vec2(e, 0.0)) * flatten;
+  float hy = field(c + vec2(0.0, e)) * flatten;
   float dx = (hx - h) / e;
   float dy = (hy - h) / e;
 
   vec3 n = normalize(vec3(-dx, -dy, 1.0));
-  vec4 mv = modelViewMatrix * vec4(p, h, 1.0);
+  vec4 mv = modelViewMatrix * vec4(pp, h, 1.0);
 
   vViewPos = mv.xyz;
   vNormalV = normalize(normalMatrix * n);
   vTanU    = normalize(normalMatrix * normalize(vec3(1.0, 0.0, dx)));
   vTanV    = normalize(normalMatrix * normalize(vec3(0.0, 1.0, dy)));
   vUv    = uv;
-  vLocal = p;
+  vLocal = c;
+  vStrip = pp;
   vFold  = h;
 
   gl_Position = projectionMatrix * mv;
@@ -140,7 +149,10 @@ uniform float uOpacity;
 uniform float uSheenAmt; // bio-silicone: smoother, glossier hand
 uniform float uFuzzAmt;  // bio-enzyme: matte, polished fibre
 uniform float uMottle;   // pigment wash: uneven, washed-down shade
-uniform float uScan;     // stage 3: dark-room optical QC inspection (0..1)
+uniform float uScan;
+uniform float uStrip;
+uniform float uFeed;
+varying vec2  vStrip;     // stage 3: dark-room optical QC inspection (0..1)
 
 varying vec2  vUv;
 varying vec2  vLocal;
@@ -307,8 +319,18 @@ void main(){
   }
 
   // soft dissolve at the sheet edges + distance
+  // lockstitch line on the fabric that has passed under the needle
+  if (uStrip > 0.01) {
+    float sewn = smoothstep(-0.01, 0.03, vStrip.x);
+    float fwY = fwidth(vStrip.y);
+    float seam = 1.0 - smoothstep(0.0035, 0.0035 + fwY * 1.5, abs(vStrip.y));
+    float dash = step(0.36, fract((vStrip.x - uFeed) * 32.0));
+    col = mix(col, vec3(0.11, 0.12, 0.14), seam * dash * sewn * uStrip * 0.92);
+  }
+
+  float edgeY = smoothstep(0.0, 0.2, vUv.y) * smoothstep(1.0, 0.8, vUv.y);
   float edge = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x)
-             * smoothstep(0.0, 0.2, vUv.y)  * smoothstep(1.0, 0.8, vUv.y);
+             * mix(edgeY, smoothstep(0.0, 0.03, vUv.y) * smoothstep(1.0, 0.97, vUv.y), uStrip);
   float fog = 1.0 - smoothstep(10.0, 15.0, -vViewPos.z);
 
   gl_FragColor = vec4(col, edge * fog * uOpacity);

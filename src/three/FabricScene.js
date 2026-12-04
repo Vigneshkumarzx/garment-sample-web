@@ -2,11 +2,16 @@ import * as THREE from 'three';
 import { vertexShader, fragmentShader } from './shaders.js';
 import { view } from './store.js';
 import { createYarn } from './Yarn.js';
+import { createModels } from './Models.js';
 import { SWATCHES } from '../content.js';
 
 const RIPPLE_SPEED = 1.5;
 const RIPPLE_DONE = 6.5; // seconds until the colour front has crossed the whole sheet
 
+const smoothstep = (a, b, x) => {
+  const k = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return k * k * (3 - 2 * k);
+};
 const damp = (current, target, lambda, dt) => current + (target - current) * (1 - Math.exp(-lambda * dt));
 
 export class FabricScene {
@@ -23,6 +28,9 @@ export class FabricScene {
     }));
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // filmic response for the glTF models; the fabric shaders do not tone map
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(35, 1, 0.01, 60);
@@ -51,6 +59,8 @@ export class FabricScene {
       uFuzzAmt: { value: 1 },
       uMottle: { value: 0 },
       uScan: { value: view.scan },
+      uStrip: { value: 0 },
+      uFeed: { value: 0 },
     };
     this.finish = { sheen: 1, fuzz: 1, mottle: 0 };
 
@@ -71,6 +81,18 @@ export class FabricScene {
     this.yarn = createYarn({ mobile });
     this.yarnOpacity = view.yarn;
     this.mesh.add(this.yarn.mesh);
+
+    // stage 3: sewing machine + finished garment (loaded after first paint)
+    this.models = createModels({ renderer, scene: this.scene, mobile: window.innerWidth < 860 });
+    this.loadTimer = setTimeout(() => this.models.load(), 1200);
+    this.strip = 0;
+    this.reveal = 0;
+    this.modelsMix = 0;
+    this.feed = 0;
+    this.qDrift = new THREE.Quaternion();
+    this.qStrip = new THREE.Quaternion();
+    this.pStrip = new THREE.Vector3();
+    this.eDrift = new THREE.Euler();
 
     // pointer state (NDC) and damped local-space cursor on the cloth
     this.pointer = new THREE.Vector2(0, 0);
@@ -158,16 +180,49 @@ export class FabricScene {
     this.pointerSmooth.x = damp(this.pointerSmooth.x, this.pointer.x, 2.2, dt);
     this.pointerSmooth.y = damp(this.pointerSmooth.y, this.pointer.y, 2.2, dt);
 
-    // stage 3: dark-room inspection
-    u.uScan.value = damp(u.uScan.value, view.scan, 6, dt);
+    // stage 3: sheet → strip feeding the machine → finished garment
+    // models and strip land in the last stretch of the camera move, clear of the dye lab
+    this.strip = damp(this.strip, smoothstep(0.35, 1, view.strip), 2.2, dt);
+    this.reveal = damp(this.reveal, view.reveal, 2.6, dt);
+    this.modelsMix = damp(this.modelsMix, smoothstep(0.55, 1, view.models), 2.4, dt);
+    const sk = this.strip * this.strip * (3 - 2 * this.strip);
+    const stripOn = sk * (1 - smoothstep(0.1, 0.6, this.reveal));
+    this.feed += dt * 0.32 * stripOn * (1 - this.reveal);
+    u.uStrip.value = sk;
+    u.uFeed.value = this.feed;
+
+    // dark room: the laser scan reads on the free sheet, not on the strip under the needle
+    u.uScan.value = damp(u.uScan.value, view.scan * (1 - sk), 6, dt);
     const sc = u.uScan.value;
 
-    // zero-gravity drift; under the scanner the sheet tilts to a steeper, dramatic plane
-    this.mesh.rotation.z = 0.12 + Math.sin(t * 0.08) * 0.035 - sc * 0.12;
-    this.mesh.rotation.x = -0.55 + Math.sin(t * 0.13) * 0.03 - sc * 0.5;
-    this.mesh.rotation.y = sc * 0.16 + this.pointerSmooth.x * 0.05 * sc * (this.reduced ? 0 : 1);
-    this.mesh.position.y = Math.sin(t * 0.33) * 0.03 * Math.min(view.pz / 3, 1);
+    // zero-gravity drift, blended into the strip's pose on the needle plate
+    this.eDrift.set(
+      -0.55 + Math.sin(t * 0.13) * 0.03 - sc * 0.5,
+      sc * 0.16 + this.pointerSmooth.x * 0.05 * sc * (this.reduced ? 0 : 1),
+      0.12 + Math.sin(t * 0.08) * 0.035 - sc * 0.12
+    );
+    this.qDrift.setFromEuler(this.eDrift);
+    const driftY = Math.sin(t * 0.33) * 0.03 * Math.min(view.pz / 3, 1);
+    if (sk > 0.001) {
+      const s = this.models.stripPose(this.pStrip, this.qStrip);
+      this.mesh.quaternion.slerpQuaternions(this.qDrift, this.qStrip, sk);
+      this.mesh.position.set(0, driftY, 0).lerp(this.pStrip, sk);
+      this.mesh.scale.setScalar(1 + (s - 1) * sk);
+    } else {
+      this.mesh.quaternion.copy(this.qDrift);
+      this.mesh.position.set(0, driftY, 0);
+      this.mesh.scale.setScalar(1);
+    }
     this.mesh.updateMatrixWorld();
+
+    this.models.update(t, dt, {
+      models: this.modelsMix,
+      strip: stripOn,
+      reveal: this.reveal,
+      pointer: this.pointerSmooth,
+      dyeColor: u.uColorB.value,
+      reduced: this.reduced,
+    });
 
     this.yarnOpacity = damp(this.yarnOpacity, view.yarn, 2.4, dt);
     this.yarn.update(t, this.yarnOpacity * u.uOpacity.value);
@@ -187,7 +242,7 @@ export class FabricScene {
     u.uTime.value = t;
     u.uAmp.value = damp(u.uAmp.value, view.amp, 2.5, dt);
     u.uDetail.value = damp(u.uDetail.value, view.detail, 2.5, dt);
-    u.uOpacity.value = damp(u.uOpacity.value, view.opacity, 2.0, dt);
+    u.uOpacity.value = damp(u.uOpacity.value, view.opacity * (1 - smoothstep(0.25, 0.7, this.reveal) * this.modelsMix), 2.0, dt);
     u.uSheenAmt.value = damp(u.uSheenAmt.value, this.finish.sheen, 2.2, dt);
     u.uFuzzAmt.value = damp(u.uFuzzAmt.value, this.finish.fuzz, 2.2, dt);
     u.uMottle.value = damp(u.uMottle.value, this.finish.mottle, 2.2, dt);
@@ -208,7 +263,7 @@ export class FabricScene {
     }
     this.pointerPrev.copy(this.pointer);
     // the cursor only presses into the flat sheet, never the sculpted garment
-    this.strengthTarget = this.pointerActive && !this.reduced ? Math.min(1, 0.22 + speed * 0.55) * (1 - u.uScan.value * 0.7) : 0;
+    this.strengthTarget = this.pointerActive && !this.reduced ? Math.min(1, 0.22 + speed * 0.55) * (1 - u.uScan.value * 0.7) * (1 - sk) : 0;
     const rising = this.strengthTarget > u.uMouseStrength.value;
     u.uMouseStrength.value = damp(u.uMouseStrength.value, this.strengthTarget, rising ? 5 : 1.1, dt);
 
@@ -227,6 +282,8 @@ export class FabricScene {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('pointermove', this.onPointerMove);
     document.documentElement.removeEventListener('pointerleave', this.onPointerLeave);
+    clearTimeout(this.loadTimer);
+    this.models.dispose();
     this.yarn.dispose();
     this.mesh.geometry.dispose();
     this.material.dispose();

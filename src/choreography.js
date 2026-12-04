@@ -129,6 +129,13 @@ export function initChoreography(root, { reduced, onSection }) {
     // ── 04 → 05: lights back on, sheet recedes behind the lines ───────────
     rig.add(floorShot, PRESETS.shop, { trigger: '.shop', start: 'top 80%', end: 'top 20%' });
 
+    // 04: pillars 01–02 the strip feeds the needle, 03–04 the finished garment rises
+    const setReveal = (self) => {
+      const k = Math.min(Math.max((self.progress - 0.42) / 0.4, 0), 1);
+      view.reveal = k * k * (3 - 2 * k);
+    };
+    ScrollTrigger.create({ trigger: '.pillars', start: 'top 70%', end: 'bottom 75%', onUpdate: setReveal, onRefresh: setReveal });
+
     // Light ↔ dark: one value from two scrubbed triggers, so the page, the section
     // tokens, the nav and the shader can never disagree.
     const floorEl = root.querySelector('.floor');

@@ -350,7 +350,7 @@ export default function App() {
           <div className="floor__grid container">
             <div className="floor__stage" aria-hidden="true">
               <p className="floor__caption">
-                <span className="live-dot" /> Fig. 04 · Optical QC scan · 4-point fabric inspection
+                <span className="live-dot" /> Fig. 04 · Knit strip to lockstitch · finished body
               </p>
             </div>
 
@@ -491,6 +491,22 @@ export default function App() {
                 Back to top
               </a>
             </div>
+            {/* CC BY 4.0 attribution for the 3D models */}
+            <p className="footer__credits">
+              3D models:{' '}
+              <a href="https://sketchfab.com/3d-models/vintage-sewing-machine-4f6c74f9f904439b8554078d1be14821" target="_blank" rel="noopener noreferrer">
+                “Vintage sewing machine”
+              </a>{' '}
+              by Halil Kantarci and{' '}
+              <a href="https://sketchfab.com/3d-models/tshirt-295368d37851432a90488739d34cd076" target="_blank" rel="noopener noreferrer">
+                “TShirt”
+              </a>{' '}
+              by friendswithkyle, licensed under{' '}
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">
+                CC BY 4.0
+              </a>
+              . T-shirt texture replaced with a plain material.
+            </p>
           </footer>
         </section>
       </main>
