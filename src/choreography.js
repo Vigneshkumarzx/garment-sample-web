@@ -123,19 +123,48 @@ export function initChoreography(root, { reduced, onSection }) {
 
     // ── 02 → 03: pull back, fabric slides right for the dye bench ─────────
     rig.add(PRESETS.microEnd, PRESETS.dye, { trigger: '.dye', start: 'top bottom', end: 'top 15%' });
-    // ── 03 → 04: the sheet wraps itself into a sculpted T-shirt body ──────
+    // ── 03 → 04: lights out — dark-room laser QC inspection ─────────────
     const floorShot = window.innerWidth < 860 ? PRESETS.floorMobile : PRESETS.floor;
     rig.add(PRESETS.dye, floorShot, { trigger: '.floor', start: 'top bottom', end: 'top 15%' });
-    // laser stitching sweeps neck to hem once the garment has formed
+    // ── 04 → 05: lights back on, sheet recedes behind the lines ───────────
+    rig.add(floorShot, PRESETS.shop, { trigger: '.shop', start: 'top 80%', end: 'top 20%' });
+
+    // Light ↔ dark: one value from two scrubbed triggers, so the page, the section
+    // tokens, the nav and the shader can never disagree.
+    const floorEl = root.querySelector('.floor');
+    const darkroom = root.querySelector('.darkroom');
+    const mixInk = gsap.utils.interpolate('#111827', '#F8F9FA');
+    const mixInk2 = gsap.utils.interpolate('rgba(75, 85, 99, 1)', 'rgba(248, 249, 250, 0.72)');
+    const mixInk3 = gsap.utils.interpolate('rgba(139, 147, 161, 1)', 'rgba(248, 249, 250, 0.55)');
+    const mixLine = gsap.utils.interpolate('rgba(17, 24, 39, 0.12)', 'rgba(248, 249, 250, 0.16)');
+    const dim = { in: 0, out: 0 };
+    let darkClass = false;
+    const applyDark = () => {
+      const d = smoothstep(dim.in) * (1 - smoothstep(dim.out));
+      darkroom.style.opacity = d.toFixed(3);
+      view.scan = d;
+      floorEl.style.setProperty('--d', d.toFixed(3));
+      floorEl.style.setProperty('--ink', mixInk(d));
+      floorEl.style.setProperty('--ink-2', mixInk2(d));
+      floorEl.style.setProperty('--ink-3', mixInk3(d));
+      floorEl.style.setProperty('--hairline', mixLine(d));
+      if (d > 0.5 !== darkClass) document.documentElement.classList.toggle('is-dark', (darkClass = d > 0.5));
+    };
+    const smoothstep = (x) => x * x * (3 - 2 * x);
     ScrollTrigger.create({
       trigger: '.floor',
-      start: 'top 25%',
-      end: 'top -55%',
-      onUpdate: (self) => (view.seam = self.progress),
-      onRefresh: (self) => (view.seam = self.progress),
+      start: 'top 85%',
+      end: 'top 25%',
+      onUpdate: (self) => ((dim.in = self.progress), applyDark()),
+      onRefresh: (self) => ((dim.in = self.progress), applyDark()),
     });
-    // ── 04 → 05: garment recedes into a quiet backdrop for the lines ──────
-    rig.add(floorShot, PRESETS.shop, { trigger: '.shop', start: 'top 60%', end: 'top top' });
+    ScrollTrigger.create({
+      trigger: '.shop',
+      start: 'top 80%',
+      end: 'top 50%',
+      onUpdate: (self) => ((dim.out = self.progress), applyDark()),
+      onRefresh: (self) => ((dim.out = self.progress), applyDark()),
+    });
 
     // ── 04: Swiss editorial pillars — hairline draws, then type settles ───
     if (!reduced) {
@@ -158,6 +187,17 @@ export function initChoreography(root, { reduced, onSection }) {
           );
       });
     }
+    // ── 05: production-line plates wipe open once, swatch first, blueprint after ──
+    if (!reduced) {
+      gsap.utils.toArray('.line').forEach((line) => {
+        gsap
+          .timeline({ scrollTrigger: { trigger: line, start: 'top 82%', once: true } })
+          .from(line.querySelector('.line__swatch'), { clipPath: 'inset(0 0 100% 0)', duration: 1.1, ease: 'expo.out' })
+          .from(line.querySelector('.line__bp'), { clipPath: 'inset(0 0 100% 0)', duration: 1.1, ease: 'expo.out' }, 0.12)
+          .from(line.querySelectorAll('.line__body > *'), { y: 20, autoAlpha: 0, duration: 0.8, ease: 'power3.out', stagger: 0.05 }, 0.2);
+      });
+    }
+
     // ── Section rail state (created last so pin spacing is accounted for) ─
     // One tracker reads every section's start, so a jump or a pinned
     // section can never leave the rail on the wrong number.

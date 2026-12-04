@@ -7,7 +7,6 @@ import { SWATCHES } from '../content.js';
 const RIPPLE_SPEED = 1.5;
 const RIPPLE_DONE = 6.5; // seconds until the colour front has crossed the whole sheet
 
-const lerp = (a, b, k) => a + (b - a) * k;
 const damp = (current, target, lambda, dt) => current + (target - current) * (1 - Math.exp(-lambda * dt));
 
 export class FabricScene {
@@ -51,8 +50,7 @@ export class FabricScene {
       uSheenAmt: { value: 1 },
       uFuzzAmt: { value: 1 },
       uMottle: { value: 0 },
-      uMorph: { value: view.morph },
-      uSeam: { value: 0 },
+      uScan: { value: view.scan },
     };
     this.finish = { sheen: 1, fuzz: 1, mottle: 0 };
 
@@ -157,26 +155,18 @@ export class FabricScene {
     const t = this.time;
     const u = this.uniforms;
 
-    // sheet → garment morph (eased again here so scroll jumps never snap)
-    u.uMorph.value = damp(u.uMorph.value, view.morph, 2.2, dt);
-    u.uSeam.value = damp(u.uSeam.value, view.seam, 3.0, dt);
-    const m = u.uMorph.value;
-    const mk = m * m * (3 - 2 * m);
-
     this.pointerSmooth.x = damp(this.pointerSmooth.x, this.pointer.x, 2.2, dt);
     this.pointerSmooth.y = damp(this.pointerSmooth.y, this.pointer.y, 2.2, dt);
 
-    // zero-gravity drift for the sheet; the garment stands upright, turning slowly
-    // like a suspended museum piece, with cursor parallax
-    const cursor = this.reduced ? 0 : 1;
-    const teeY = Math.sin(t * 0.16) * 0.42 + this.pointerSmooth.x * 0.35 * cursor;
-    const teeX = 0.05 - this.pointerSmooth.y * 0.12 * cursor;
-    this.mesh.rotation.set(
-      lerp(-0.55 + Math.sin(t * 0.13) * 0.03, teeX, mk),
-      lerp(0, teeY, mk),
-      lerp(0.12 + Math.sin(t * 0.08) * 0.035, Math.sin(t * 0.11) * 0.02, mk)
-    );
-    this.mesh.position.y = Math.sin(t * 0.33) * lerp(0.03, 0.045, mk) * Math.min(view.pz / 3, 1);
+    // stage 3: dark-room inspection
+    u.uScan.value = damp(u.uScan.value, view.scan, 6, dt);
+    const sc = u.uScan.value;
+
+    // zero-gravity drift; under the scanner the sheet tilts to a steeper, dramatic plane
+    this.mesh.rotation.z = 0.12 + Math.sin(t * 0.08) * 0.035 - sc * 0.12;
+    this.mesh.rotation.x = -0.55 + Math.sin(t * 0.13) * 0.03 - sc * 0.5;
+    this.mesh.rotation.y = sc * 0.16 + this.pointerSmooth.x * 0.05 * sc * (this.reduced ? 0 : 1);
+    this.mesh.position.y = Math.sin(t * 0.33) * 0.03 * Math.min(view.pz / 3, 1);
     this.mesh.updateMatrixWorld();
 
     this.yarnOpacity = damp(this.yarnOpacity, view.yarn, 2.4, dt);
@@ -218,7 +208,7 @@ export class FabricScene {
     }
     this.pointerPrev.copy(this.pointer);
     // the cursor only presses into the flat sheet, never the sculpted garment
-    this.strengthTarget = this.pointerActive && !this.reduced ? Math.min(1, 0.22 + speed * 0.55) * (1 - mk) : 0;
+    this.strengthTarget = this.pointerActive && !this.reduced ? Math.min(1, 0.22 + speed * 0.55) * (1 - u.uScan.value * 0.7) : 0;
     const rising = this.strengthTarget > u.uMouseStrength.value;
     u.uMouseStrength.value = damp(u.uMouseStrength.value, this.strengthTarget, rising ? 5 : 1.1, dt);
 

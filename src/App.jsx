@@ -7,8 +7,8 @@ import { initChoreography } from './choreography.js';
 import { STATS, CERTS, FLOOR, TAGS, SWATCHES, FINISHES, LINES, RFQ_EMAIL } from './content.js';
 import Magnetic from './components/Magnetic.jsx';
 import Split from './components/Split.jsx';
-import Tee from './components/Tee.jsx';
-import LabelKit from './components/LabelKit.jsx';
+import FabricSwatch from './components/FabricSwatch.jsx';
+import Blueprint from './components/Blueprint.jsx';
 import RFQDrawer from './components/RFQDrawer.jsx';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -20,18 +20,6 @@ const SECTIONS = [
   { id: 'floor', label: 'Floor' },
   { id: 'production', label: 'Lines' },
 ];
-
-function LineVisual({ line }) {
-  if (line.visual === 'label') return <LabelKit color={line.swatch} />;
-  return (
-    <Tee
-      color={line.swatch}
-      dark={line.swatch === '#3B3E44'}
-      boxy={line.visual === 'tee-boxy'}
-      jacquard={line.visual === 'tee-jacquard'}
-    />
-  );
-}
 
 export default function App() {
   const root = useRef(null);
@@ -115,6 +103,7 @@ export default function App() {
       <a className="skip" href="#main">
         Skip to content
       </a>
+      <div className="darkroom" aria-hidden="true" />
       <canvas ref={canvas} className="webgl" aria-hidden="true" />
       <div className="grain" aria-hidden="true" />
 
@@ -361,7 +350,7 @@ export default function App() {
           <div className="floor__grid container">
             <div className="floor__stage" aria-hidden="true">
               <p className="floor__caption">
-                <span className="live-dot" /> Fig. 04 · Body block, single jersey · laser-guided seams
+                <span className="live-dot" /> Fig. 04 · Optical QC scan · 4-point fabric inspection
               </p>
             </div>
 
@@ -428,29 +417,48 @@ export default function App() {
 
             <div className="shop__grid">
               {LINES.map((l, i) => (
-                <article className={`card card--${i + 1}`} key={l.id}>
-                  <figure className="card__media" style={{ '--c': l.swatch }}>
-                    <div className="card__tee">
-                      <LineVisual line={l} />
+                <article className={`line line--${i + 1}`} key={l.id}>
+                  <div className="line__plate">
+                    <figure className="line__swatch">
+                      <FabricSwatch type={l.swatch.type} color={l.swatch.color} label={`Macro fabric swatch: ${l.swatch.name}`} />
+                      <figcaption className="line__lens">
+                        <span>{l.swatch.mag}</span> {l.swatch.name}
+                      </figcaption>
+                    </figure>
+                    <figure className="line__bp">
+                      <Blueprint spec={l.blueprint} title={l.title} />
+                    </figure>
+                  </div>
+                  <div className="line__body">
+                    <p className="line__code">{l.code}</p>
+                    <div className="line__copy">
+                      <h3 className="line__title">{l.title}</h3>
+                      <p className="line__meta">{l.spec}</p>
                     </div>
-                  </figure>
-                  <div className="card__body">
-                    <h3 className="card__title">{l.title}</h3>
-                    <p className="card__meta">{l.spec}</p>
-                    <dl className="card__specs">
+                    <dl className="line__specs">
                       <div>
                         <dt>MOQ</dt>
-                        <dd>{l.moq}</dd>
+                        <dd>
+                          {l.moq}
+                          <small>pcs</small>
+                        </dd>
                       </div>
                       <div>
                         <dt>Lead time</dt>
-                        <dd>{l.lead}</dd>
+                        <dd>
+                          {l.lead}
+                          <small>days</small>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{l.gsmLabel || 'GSM range'}</dt>
+                        <dd>{l.gsm}</dd>
                       </div>
                     </dl>
                     <Magnetic
-                      className="btn btn--dark"
+                      className="btn btn--dark line__cta"
                       strength={0.2}
-                      onClick={() => openRFQ({ mode: 'quote', fabric: l.fabric, gsm: l.gsm })}
+                      onClick={() => openRFQ({ mode: 'quote', ...l.rfq })}
                       aria-label={`Configure bulk quote: ${l.title}`}
                     >
                       Configure bulk quote

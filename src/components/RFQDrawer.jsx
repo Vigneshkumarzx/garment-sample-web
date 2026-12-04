@@ -20,7 +20,7 @@ const initialForm = (req = {}) => ({
   fabric: req.fabric || FABRICS[0].id,
   gsm: req.gsm || 220,
   qty: VOLUMES[0],
-  customs: [],
+  customs: req.customs || [],
   priceBasis: PRICE_BASIS[0],
   targetPrice: '',
   exFactory: '',
